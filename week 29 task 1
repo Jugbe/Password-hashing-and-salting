@@ -1,0 +1,114 @@
+import json
+import hashlib
+import secrets
+import os
+import sys
+
+DB_PATH = "user_db.json"
+USER_DB = {}
+
+def load_db(path=DB_PATH):
+    global USER_DB
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            USER_DB = json.load(f)
+    else:
+        USER_DB = {}
+
+def save_db(path=DB_PATH):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(USER_DB, f, ensure_ascii=False, indent=2)
+
+def gen_salt(nbytes=16):
+    """Return a cryptographically secure random salt as hex."""
+    return secrets.token_hex(nbytes)
+
+def _ensure_ascii(password: str):
+    """Raise ValueError if password contains non-ASCII characters."""
+    try:
+        password.encode("ascii")
+    except UnicodeEncodeError:
+        raise ValueError("Password contains non-ASCII characters; not allowed for this exercise.")
+
+def hash_password(password: str, salt_hex: str) -> str:
+    """
+    Compute h = H(p || s) using SHA-256.
+    Enforces ASCII-only passwords for this exercise.
+    """
+    _ensure_ascii(password)
+    pwd_bytes = password.encode("ascii")
+    salt_bytes = bytes.fromhex(salt_hex)
+    h = hashlib.sha256(pwd_bytes + salt_bytes).hexdigest()
+    return h
+
+def register(username: str, password: str, PI: dict):
+    """
+    Registration: generate salt s, compute h = H(p || s), store (u, s, h, PI).
+    """
+    if username in USER_DB:
+        raise ValueError("username exists")
+    salt = gen_salt()
+    h = hash_password(password, salt)
+    USER_DB[username] = {"salt": salt, "hash": h, "PI": PI}
+    save_db()
+    print(f"Registered {username}")
+    print(f"Stored record: username={username}, salt={salt}, hash={h}")
+
+def login(username: str, password_attempt: str) -> bool:
+    """
+    Login: retrieve (u,s,h,PI), compute h* = H(p* || s), compare h and h*.
+    """
+    rec = USER_DB.get(username)
+    if not rec:
+        print("No such user")
+        return False
+    try:
+        attempt = hash_password(password_attempt, rec["salt"])
+    except ValueError as e:
+        print("Login failed:", e)
+        return False
+    if secrets.compare_digest(attempt, rec["hash"]):
+        print("Login successful")
+        return True
+    else:
+        print("Login failed")
+        return False
+
+def interactive_menu():
+    """
+    Interactive CLI for registering and logging in.
+    No automated demo runs; user performs actions manually per exercise instructions.
+    """
+    load_db()
+    print("register, login, show, exit")
+    while True:
+        cmd = input("\nCommand (register/login/show/exit): ").strip().lower()
+        if cmd == "register":
+            u = input("Username: ").strip()
+            p = input("Password: ")
+            email = input("Email (optional): ").strip()
+            PI = {"email": email}
+            try:
+                register(u, p, PI)
+            except ValueError as e:
+                print("Error:", e)
+        elif cmd == "login":
+            u = input("Username: ").strip()
+            p = input("Password: ")
+            login(u, p)
+        elif cmd == "show":
+            print("Current DB (for evidence). Do not share real secrets publicly:")
+            for user, rec in USER_DB.items():
+                print(f"- {user}: salt={rec['salt']}, hash={rec['hash']}, PI={rec['PI']}")
+        elif cmd == "exit":
+            print("Exiting.")
+            break
+        else:
+            print("Unknown command. Use register, login, show, or exit.")
+
+if __name__ == "__main__":
+    try:
+        interactive_menu()
+    except KeyboardInterrupt:
+        print("\nInterrupted. Exiting.")
+        sys.exit(0)
